@@ -16,12 +16,12 @@ KNOWN_COMPANIES = [
     "中芯国际", "韦尔股份", "北方华创", "中微公司", "澜起科技",
     "兆易创新", "卓胜微", "圣邦股份", "紫光国微", "华大九天",
     "科大讯飞", "中科创达", "金山办公", "用友网络", "广联达",
-    "水晶光电", "华工科技",
+    "水晶光电", "华工科技", "中国出版",
 ]
 
 NUMBER_CORE_RE = r'(?:-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)'
 NUMBER_RE = rf'({NUMBER_CORE_RE})'
-AMOUNT_PREFIX = r'(?:实现|达到|达|高达|低至|维持在|为|约|约为|预计|预计达到|亏损|亏损约|录得|取得)?'
+AMOUNT_PREFIX = r'(?:实现|达到|达|高达|低至|维持在|为|约|约为|预计|预计达到|亏损|亏损约|录得|取得)?\s*(?:[:：])?'
 AMOUNT_VALUE_RE = rf'{NUMBER_RE}\s*(?:(?:亿元|万元|元)(?:\s*[-至~—]\s*{NUMBER_CORE_RE}\s*(?:亿元|万元|元)?)?|\s*[-至~—]\s*{NUMBER_CORE_RE}\s*(?:亿元|万元|元))'
 PERCENT_VALUE_RE = rf'{NUMBER_RE}\s*(?:%(?:\s*[-至~—]\s*{NUMBER_CORE_RE}\s*%)?|\s*[-至~—]\s*{NUMBER_CORE_RE}\s*%)'
 RATIO_VALUE_RE = rf'{NUMBER_RE}(?:\s*[-至~—]\s*{NUMBER_CORE_RE})?\s*(?:倍)?'
@@ -35,7 +35,7 @@ INDICATOR_RULES = [
     ("扣非净利润", rf'(?:扣非净利润|扣除非经常性损益后归属于上市公司股东的净利润|扣除非经常性损益后的净利润){AMOUNT_PREFIX}\s*{AMOUNT_VALUE_RE}'),
     ("总资产", rf'(?:总资产|资产总额){AMOUNT_PREFIX}\s*{AMOUNT_VALUE_RE}'),
     ("净资产", rf'(?:净资产|归母净资产|所有者权益){AMOUNT_PREFIX}\s*{AMOUNT_VALUE_RE}'),
-    ("经营现金流", rf'(?:经营现金流|经营活动现金流量净额){AMOUNT_PREFIX}\s*{AMOUNT_VALUE_RE}'),
+    ("经营现金流", rf'(?:经营现金流|经营现金流净额|经营性现金流|经营性现金流净额|经营活动现金流量净额){AMOUNT_PREFIX}\s*{AMOUNT_VALUE_RE}'),
     ("毛利率", rf'毛利率{AMOUNT_PREFIX}\s*{PERCENT_VALUE_RE}'),
     ("净利率", rf'净利率{AMOUNT_PREFIX}\s*{PERCENT_VALUE_RE}'),
     ("ROE", rf'(?:ROE|净资产收益率){AMOUNT_PREFIX}\s*{PERCENT_VALUE_RE}'),
