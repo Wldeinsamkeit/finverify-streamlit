@@ -83,6 +83,20 @@ LLM_REVIEW_MODEL = _get_config_value("LLM_REVIEW_MODEL", LLM_MODEL)
 LLM_REASONING_EFFORT = _get_config_value("LLM_REASONING_EFFORT", "xhigh" if _PROVIDER_KEY == "FAC" else "")
 DISABLE_RESPONSE_STORAGE = _get_bool_config("DISABLE_RESPONSE_STORAGE", True)
 
+# 主备模型配置：例如 MODEL_PROVIDER=ZHIPU，LLM_FALLBACK_PROVIDER=FAC
+LLM_FALLBACK_PROVIDER = _get_config_value("LLM_FALLBACK_PROVIDER", "")
+FAC_API_KEY = _get_config_value("FAC_API_KEY", "")
+FAC_BASE_URL = _get_config_value("FAC_BASE_URL", "https://code.codingplay.top")
+FAC_MODEL = _get_config_value("FAC_MODEL", "gpt-5.5")
+FAC_REVIEW_MODEL = _get_config_value("FAC_REVIEW_MODEL", FAC_MODEL)
+FAC_WIRE_API = _get_config_value("FAC_WIRE_API", "responses")
+FAC_REASONING_EFFORT = _get_config_value("FAC_REASONING_EFFORT", "xhigh")
+ZHIPU_API_KEY = _get_config_value("ZHIPU_API_KEY", "")
+ZHIPU_BASE_URL = _get_config_value("ZHIPU_BASE_URL", "https://open.bigmodel.cn/api/paas/v4")
+ZHIPU_MODEL = _get_config_value("ZHIPU_MODEL", "glm-5.1")
+ZHIPU_REVIEW_MODEL = _get_config_value("ZHIPU_REVIEW_MODEL", ZHIPU_MODEL)
+ZHIPU_WIRE_API = _get_config_value("ZHIPU_WIRE_API", "chat")
+
 # ========== 功能开关 ==========
 
 # 是否启用在线模型语义提取。True = 提取效果更好，会产生 API 调用成本。
