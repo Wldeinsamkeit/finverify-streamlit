@@ -168,6 +168,16 @@ def render_evidence_panel(result: dict, index: int):
         else:
             source_two = f"**来源二：巨潮资讯网 {title} PDF**  `点击下方按钮后定位页码`"
         st.markdown(f"{source_two}  \nPDF 自动解析值：`{pdf_value_text}`")
+        if len(pdf_rows) > 1:
+            with st.expander(f"查看其他官方PDF来源 {len(pdf_rows) - 1} 个", expanded=False):
+                for extra_idx, extra_row in enumerate(pdf_rows[1:], start=3):
+                    extra_title = extra_row.get("pdf_title") or extra_row.get("source") or "年度报告"
+                    extra_url = extra_row.get("source_url", "")
+                    extra_name = extra_row.get("source_name", "官方PDF")
+                    extra_value = extra_row.get("value")
+                    extra_unit = extra_row.get("unit", "")
+                    value_text = f"{extra_value}{extra_unit}" if extra_value is not None else extra_row.get("parse_status", "已找到PDF，未自动解析数值")
+                    st.markdown(f"**来源{extra_idx}：{extra_name}**  \n[{extra_title}]({extra_url}) ｜ `{value_text}`")
 
         btn_cols = st.columns([1, 1, 1, 1])
         if em_main.get("source_url"):
@@ -633,7 +643,7 @@ if (verify_button and input_text.strip()) or should_render_saved:
                 if ipdf:
                     pt = cv.get("pdf_title","年度报告")
                     h += f"""<div style="background:rgba(0,120,255,0.12);border:1px solid rgba(0,120,255,0.3);border-radius:8px;padding:16px;margin:8px 0;">
-                        <div style="font-size:13px;color:#4da6ff;margin-bottom:8px;font-weight:600;">📑 巨潮资讯网 · 官方年报原文件</div>
+                        <div style="font-size:13px;color:#4da6ff;margin-bottom:8px;font-weight:600;">📑 {cn} · 官方年报原文件</div>
                         <div style="font-size:15px;font-weight:600;color:#e8e8f0;margin-bottom:10px;">{pt}</div>
                         <a href="{curl}" target="_blank" style="display:inline-block;background:rgba(0,120,255,0.2);color:#4da6ff;padding:8px 16px;border-radius:6px;font-size:14px;font-weight:600;text-decoration:none;">📥 点击查看/下载年报PDF</a>
                     </div>"""

@@ -7,6 +7,7 @@
 3. 东方财富实时行情与估值 — PE/PB/股价/市值等
 4. 新浪财经实时行情 — 备用实时数据源
 5. 巨潮资讯网 — 搜索年报PDF公告 + 提供官方来源链接
+6. 上交所/深交所 — 搜索交易所原始公告 PDF
 6. 本地缓存 (sample_data/) — 离线回退
 """
 
@@ -122,6 +123,7 @@ _search_cache = {}
 _main_cache = {}
 _income_cache = {}
 _cninfo_pdf_cache = {}  # (股票代码, 年份) -> PDF信息
+_exchange_pdf_cache = {}  # (交易所, 股票代码, 年份) -> PDF信息
 _cninfo_pdf_text_cache = {}  # PDF URL -> 提取后的文本
 _cninfo_pdf_value_cache = {}  # (PDF URL, 指标) -> 解析后的指标值
 _realtime_cache = {}  # 股票代码 -> 实时行情数据
@@ -670,6 +672,8 @@ def search_cninfo_annual_report(stock_code: str, year: int, org_id: str = "") ->
             "publish_date": best_match.get("announcementTime", ""),
             "announcement_id": best_match.get("announcementId", ""),
             "stock_code": stock_code,
+            "source_name": "巨潮资讯网年报PDF",
+            "source_label": "巨潮资讯网",
         }
 
         _cninfo_pdf_cache[cache_key] = result
@@ -679,6 +683,139 @@ def search_cninfo_annual_report(stock_code: str, year: int, org_id: str = "") ->
         print(f"[巨潮PDF] 搜索年报失败: {stock_code} {year} - {e}")
         _cninfo_pdf_cache[cache_key] = None
         return None
+
+
+def search_exchange_annual_report(stock_code: str, year: int) -> dict | None:
+    """
+    按股票代码自动搜索上交所/深交所年度报告 PDF。
+    沪市 6/688 开头走上交所，深市 0/2/3 开头走深交所。
+    """
+    code = stock_code.strip()
+    if code.startswith("6"):
+        return _search_sse_annual_report(code, year)
+    if code.startswith(("0", "2", "3")):
+        return _search_szse_annual_report(code, year)
+    return None
+
+
+def _search_sse_annual_report(stock_code: str, year: int) -> dict | None:
+    cache_key = ("sse", stock_code, year)
+    if cache_key in _exchange_pdf_cache:
+        return _exchange_pdf_cache[cache_key]
+
+    try:
+        url = "https://query.sse.com.cn/security/stock/queryCompanyBulletin.do"
+        params = {
+            "isPagination": "true",
+            "productId": stock_code,
+            "keyWord": f"{year}年年度报告",
+            "securityType": "0101",
+            "reportType2": "DQBG",
+            "reportType": "ALL",
+            "beginDate": f"{year + 1}-01-01",
+            "endDate": f"{year + 1}-12-31",
+            "pageHelp.pageSize": "10",
+            "pageHelp.pageNo": "1",
+            "pageHelp.beginPage": "1",
+            "pageHelp.endPage": "1",
+            "pageHelp.cacheSize": "1",
+        }
+        headers = {
+            **_SEARCH_HEADERS,
+            "Referer": "https://www.sse.com.cn/disclosure/listedinfo/announcement/",
+        }
+        resp = requests.get(url, params=params, headers=headers, timeout=ONLINE_TIMEOUT)
+        data = resp.json()
+        rows = data.get("pageHelp", {}).get("data", []) or []
+        best = _choose_annual_report_row(
+            rows,
+            title_getter=lambda row: row.get("TITLE", ""),
+            exclude_getter=lambda row: row.get("BULLETIN_TYPE", ""),
+        )
+        if not best:
+            _exchange_pdf_cache[cache_key] = None
+            return None
+        pdf_path = best.get("URL", "")
+        pdf_url = f"https://www.sse.com.cn{pdf_path}" if pdf_path.startswith("/") else pdf_path
+        result = {
+            "title": best.get("TITLE", f"{stock_code}{year}年年度报告"),
+            "pdf_url": pdf_url,
+            "publish_date": best.get("SSEDATE", ""),
+            "announcement_id": best.get("OPERATION_SEQ", ""),
+            "stock_code": stock_code,
+            "source_name": "上交所年报PDF",
+            "source_label": "上海证券交易所",
+        }
+        _exchange_pdf_cache[cache_key] = result
+        return result
+    except Exception as e:
+        print(f"[上交所PDF] 搜索年报失败: {stock_code} {year} - {e}")
+        _exchange_pdf_cache[cache_key] = None
+        return None
+
+
+def _search_szse_annual_report(stock_code: str, year: int) -> dict | None:
+    cache_key = ("szse", stock_code, year)
+    if cache_key in _exchange_pdf_cache:
+        return _exchange_pdf_cache[cache_key]
+
+    try:
+        url = "https://www.szse.cn/api/disc/announcement/annList"
+        payload = {
+            "seDate": [f"{year + 1}-01-01", f"{year + 1}-12-31"],
+            "stock": [stock_code],
+            "channelCode": ["listedNotice_disc"],
+            "bigCategoryId": ["010301"],
+            "pageSize": 20,
+            "pageNum": 1,
+        }
+        headers = {
+            **_SEARCH_HEADERS,
+            "Referer": "https://www.szse.cn/disclosure/listed/bulletinDetail/index.html",
+            "Content-Type": "application/json",
+        }
+        resp = requests.post(url, params={"random": str(datetime.now().timestamp())}, json=payload, headers=headers, timeout=ONLINE_TIMEOUT)
+        data = resp.json()
+        rows = data.get("data", []) or []
+        best = _choose_annual_report_row(
+            rows,
+            title_getter=lambda row: row.get("title", ""),
+            exclude_getter=lambda row: row.get("title", ""),
+        )
+        if not best:
+            _exchange_pdf_cache[cache_key] = None
+            return None
+        attach_path = best.get("attachPath", "")
+        pdf_url = f"https://disc.static.szse.cn/download{attach_path}" if attach_path.startswith("/") else attach_path
+        result = {
+            "title": best.get("title", f"{stock_code}{year}年年度报告"),
+            "pdf_url": pdf_url,
+            "publish_date": best.get("publishTime", ""),
+            "announcement_id": best.get("annId", ""),
+            "stock_code": stock_code,
+            "source_name": "深交所年报PDF",
+            "source_label": "深圳证券交易所",
+        }
+        _exchange_pdf_cache[cache_key] = result
+        return result
+    except Exception as e:
+        print(f"[深交所PDF] 搜索年报失败: {stock_code} {year} - {e}")
+        _exchange_pdf_cache[cache_key] = None
+        return None
+
+
+def _choose_annual_report_row(rows: list, title_getter, exclude_getter) -> dict | None:
+    exclude_keywords = ["摘要", "修订", "更正", "补充", "英文", "H股"]
+    for row in rows:
+        title = title_getter(row) or ""
+        exclude_text = exclude_getter(row) or title
+        if "年度报告" in title and not any(kw in title or kw in exclude_text for kw in exclude_keywords):
+            return row
+    for row in rows:
+        title = title_getter(row) or ""
+        if "年度报告" in title and "摘要" not in title:
+            return row
+    return None
 
 
 _CNINFO_INDICATOR_ALIASES = {
@@ -729,9 +866,9 @@ def query_cninfo_pdf_data(pdf_info: dict | None, indicator: str) -> dict | None:
         result = {
             "value": parsed["value"],
             "unit": parsed["unit"],
-            "source": f"巨潮资讯网 · {pdf_info.get('title', '年度报告')}",
+            "source": f"{pdf_info.get('source_label', '巨潮资讯网')} · {pdf_info.get('title', '年度报告')}",
             "source_url": pdf_url,
-            "source_name": "巨潮资讯网年报PDF",
+            "source_name": pdf_info.get("source_name", "巨潮资讯网年报PDF"),
             "is_pdf": True,
             "pdf_title": pdf_info.get("title", ""),
             "publish_date": pdf_info.get("publish_date", ""),
@@ -1001,15 +1138,16 @@ def query_official_data(company: str, indicator: str, period: str) -> dict | Non
                 result["cninfo_pdf"] = pdf_info
         return result
 
-    # 并发获取：东方财富两个数据源 + 巨潮年报PDF
+    # 并发获取：东方财富两个数据源 + 巨潮年报PDF + 交易所年报PDF
     cross_results = []
     primary_result = None
 
-    with ThreadPoolExecutor(max_workers=3) as executor:
+    with ThreadPoolExecutor(max_workers=4) as executor:
         futures = {
             executor.submit(_fetch_main_indicators, stock_code, year): "main",
             executor.submit(_fetch_income_statement, stock_code, year): "income",
             executor.submit(search_cninfo_annual_report, stock_code, year, org_id): "cninfo_pdf",
+            executor.submit(search_exchange_annual_report, stock_code, year): "exchange_pdf",
         }
         raw_data = {}
         for future in as_completed(futures):
@@ -1076,6 +1214,36 @@ def query_official_data(company: str, indicator: str, period: str) -> dict | Non
                 "parse_status": "未能从PDF文本中自动定位该指标",
             })
 
+    # 处理数据源4：上交所/深交所年报PDF
+    exchange_pdf = raw_data.get("exchange_pdf")
+    if exchange_pdf and exchange_pdf.get("pdf_url"):
+        exchange_value = query_cninfo_pdf_data(exchange_pdf, normalized_indicator)
+        if exchange_value is not None:
+            cross_results.append({
+                "source_name": exchange_value["source_name"],
+                "value": exchange_value["value"],
+                "unit": exchange_value["unit"],
+                "source": exchange_value["source"],
+                "source_url": exchange_value["source_url"],
+                "is_pdf": True,
+                "pdf_title": exchange_value.get("pdf_title", ""),
+                "publish_date": exchange_value.get("publish_date", ""),
+                "extract_snippet": exchange_value.get("extract_snippet", ""),
+            })
+        else:
+            cross_results.append({
+                "source_name": exchange_pdf.get("source_name", "交易所年报PDF"),
+                "value": None,
+                "unit": "",
+                "source": f"{exchange_pdf.get('source_label', '交易所')} · {exchange_pdf.get('title', '年度报告')}",
+                "source_url": exchange_pdf["pdf_url"],
+                "matched": True,
+                "is_pdf": True,
+                "pdf_title": exchange_pdf.get("title", ""),
+                "publish_date": exchange_pdf.get("publish_date", ""),
+                "parse_status": "已找到交易所PDF，未能从PDF文本中自动定位该指标",
+            })
+
     if not primary_result:
         return _query_from_cache(company, indicator, period)
 
@@ -1108,6 +1276,7 @@ def query_official_data(company: str, indicator: str, period: str) -> dict | Non
         "validation_count": validation_count,
         "validation_matched": validation_matched,
         "cninfo_pdf": cninfo_pdf,
+        "exchange_pdf": exchange_pdf,
     }
 
 
