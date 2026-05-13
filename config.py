@@ -37,6 +37,16 @@ def _get_bool_config(key: str, default: bool) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _get_provider_config_value(provider_key: str, generic_key: str, default: str, blocked_values: set[str] | None = None) -> str:
+    provider_value = _get_config_value(provider_key, "")
+    if provider_value:
+        return provider_value
+    generic_value = _get_config_value(generic_key, "")
+    if generic_value and generic_value not in (blocked_values or set()):
+        return generic_value
+    return default
+
+
 _LOCAL_ENV = _load_local_env_file()
 
 # ============================================================
@@ -46,19 +56,31 @@ _LOCAL_ENV = _load_local_env_file()
 # ========== 双模型配置 ==========
 
 # 在线 LLM 配置（用于数据提取和专业分析）
-# 默认切到 FAC 中转，后续只需把 API Key 填到 .env。
+# MODEL_PROVIDER 可选：FAC / ZHIPU / OPENAI_COMPAT
 MODEL_PROVIDER = _get_config_value("MODEL_PROVIDER", "FAC")
-LLM_PROVIDER_NAME = _get_config_value("LLM_PROVIDER_NAME", "ChatGPT 5.5")
-LLM_API_KEY = (
-    _get_config_value("FAC_API_KEY", "")
-    if MODEL_PROVIDER.strip().upper() == "FAC"
-    else _get_config_value("LLM_API_KEY", "")
-)
-LLM_BASE_URL = _get_config_value("LLM_BASE_URL", "https://code.codingplay.top")
-LLM_MODEL = _get_config_value("LLM_MODEL", "gpt-5.5")
+_PROVIDER_KEY = MODEL_PROVIDER.strip().upper()
+
+if _PROVIDER_KEY == "ZHIPU":
+    LLM_PROVIDER_NAME = _get_provider_config_value("ZHIPU_PROVIDER_NAME", "LLM_PROVIDER_NAME", "智谱 GLM", {"ChatGPT 5.5"})
+    LLM_API_KEY = _get_config_value("ZHIPU_API_KEY", "") or _get_config_value("LLM_API_KEY", "")
+    LLM_BASE_URL = _get_provider_config_value("ZHIPU_BASE_URL", "LLM_BASE_URL", "https://open.bigmodel.cn/api/paas/v4", {"https://code.codingplay.top"})
+    LLM_MODEL = _get_provider_config_value("ZHIPU_MODEL", "LLM_MODEL", "glm-5.1", {"gpt-5.5"})
+    LLM_WIRE_API = _get_provider_config_value("ZHIPU_WIRE_API", "LLM_WIRE_API", "chat", {"responses"})
+elif _PROVIDER_KEY == "FAC":
+    LLM_PROVIDER_NAME = _get_config_value("LLM_PROVIDER_NAME", "ChatGPT 5.5")
+    LLM_API_KEY = _get_config_value("FAC_API_KEY", "") or _get_config_value("LLM_API_KEY", "")
+    LLM_BASE_URL = _get_config_value("LLM_BASE_URL", "https://code.codingplay.top")
+    LLM_MODEL = _get_config_value("LLM_MODEL", "gpt-5.5")
+    LLM_WIRE_API = _get_config_value("LLM_WIRE_API", "responses")
+else:
+    LLM_PROVIDER_NAME = _get_config_value("LLM_PROVIDER_NAME", MODEL_PROVIDER)
+    LLM_API_KEY = _get_config_value("LLM_API_KEY", "")
+    LLM_BASE_URL = _get_config_value("LLM_BASE_URL", "")
+    LLM_MODEL = _get_config_value("LLM_MODEL", "")
+    LLM_WIRE_API = _get_config_value("LLM_WIRE_API", "chat")
+
 LLM_REVIEW_MODEL = _get_config_value("LLM_REVIEW_MODEL", LLM_MODEL)
-LLM_WIRE_API = _get_config_value("LLM_WIRE_API", "responses")
-LLM_REASONING_EFFORT = _get_config_value("LLM_REASONING_EFFORT", "xhigh")
+LLM_REASONING_EFFORT = _get_config_value("LLM_REASONING_EFFORT", "xhigh" if _PROVIDER_KEY == "FAC" else "")
 DISABLE_RESPONSE_STORAGE = _get_bool_config("DISABLE_RESPONSE_STORAGE", True)
 
 # ========== 功能开关 ==========
@@ -72,7 +94,7 @@ ENABLE_PROFESSIONAL_ANALYSIS = True  # True = 基础验证后追加模型分析,
 # 专业分析功能开关
 ENABLE_RISK_ANALYSIS = True  # 风险识别
 ENABLE_PROFESSIONAL_INTERPRETATION = True  # 专业解读
-ENABLE_RESEARCH_REPORT = False  # 投研报告
+ENABLE_RESEARCH_REPORT = _get_bool_config("ENABLE_RESEARCH_REPORT", False)  # 投研报告
 ENABLE_LLM_ANALYSIS = _get_bool_config("ENABLE_LLM_ANALYSIS", True)  # 在线 LLM 通用分析
 ENABLE_ZHIPU_ANALYSIS = ENABLE_LLM_ANALYSIS  # 兼容旧变量名
 ENABLE_XUANYUAN_ANALYSIS = False  # 轩辕金融专家复核（本地模型可用时启用）

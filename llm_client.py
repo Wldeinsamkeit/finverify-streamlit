@@ -34,7 +34,7 @@ def format_llm_error(error: Exception | str) -> str:
     if "429" in message:
         return f"{provider} 接口限流或额度异常：{message}"
     if "401" in message or "invalid" in lower_message or "unauthorized" in lower_message:
-        return f"{provider} API Key 无效或无权限，请检查 LLM_API_KEY / FAC_API_KEY。"
+        return f"{provider} API Key 无效或无权限，请检查 LLM_API_KEY / FAC_API_KEY / ZHIPU_API_KEY。"
     return message
 
 
