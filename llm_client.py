@@ -27,10 +27,15 @@ from config import (
 )
 
 REQUEST_TIMEOUT = 90
+LAST_USED_PROVIDER_LABEL = ""
 
 
 def llm_provider_label() -> str:
     return LLM_PROVIDER_NAME or LLM_MODEL
+
+
+def last_used_provider_label() -> str:
+    return LAST_USED_PROVIDER_LABEL or llm_provider_label()
 
 
 def llm_available() -> bool:
@@ -56,17 +61,21 @@ def generate_text(
     max_tokens: int = 2000,
     use_review_model: bool = False,
 ) -> str:
+    global LAST_USED_PROVIDER_LABEL
+    LAST_USED_PROVIDER_LABEL = ""
     providers = _provider_chain()
     errors = []
     for provider in providers:
         try:
-            return _generate_text_with_provider(
+            text = _generate_text_with_provider(
                 provider,
                 user_prompt=user_prompt,
                 system_prompt=system_prompt,
                 max_tokens=max_tokens,
                 use_review_model=use_review_model,
             )
+            LAST_USED_PROVIDER_LABEL = provider["label"]
+            return text
         except Exception as exc:
             errors.append(f"{provider['label']}: {format_llm_error(exc)}")
             print(f"[LLM] {provider['label']} 调用失败，尝试备用模型：{format_llm_error(exc)}")

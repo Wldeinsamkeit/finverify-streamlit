@@ -6,7 +6,7 @@
 import json
 from config import LLM_API_KEY, USE_LOCAL_MODEL
 from config import XUANYUAN_ANALYSIS_MAX_TOKENS
-from llm_client import format_llm_error, generate_text, llm_provider_label
+from llm_client import format_llm_error, generate_text, last_used_provider_label, llm_provider_label
 from local_llm import generate_with_local_model, local_model_available, parse_json_array
 
 LAST_EXTRACT_ERROR = ""
@@ -130,7 +130,7 @@ def extract_claims(text: str) -> list[dict]:
         result_text = result_text.strip()
 
         claims = json.loads(result_text)
-        LAST_EXTRACT_SOURCE = llm_provider_label()
+        LAST_EXTRACT_SOURCE = last_used_provider_label()
         return _postprocess_claims(claims)
 
     except json.JSONDecodeError as e:
