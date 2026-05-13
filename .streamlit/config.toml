@@ -1,0 +1,6 @@
+[server]
+fileWatcherType = "poll"
+folderWatchBlacklist = ["models", "__pycache__", ".git", ".playwright-mcp", ".codepilot-uploads"]
+
+[browser]
+gatherUsageStats = false
