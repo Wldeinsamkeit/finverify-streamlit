@@ -1,4 +1,4 @@
-# 验验 —— 金融信息交叉验证工具
+# 数鉴云 —— 金融信息交叉验证工具
 # Streamlit 主界面 v2.1 (修复渲染问题)
 
 import streamlit as st
@@ -7,6 +7,7 @@ import json
 import time
 import re
 import random
+from pathlib import Path
 import plotly.graph_objects as go
 
 import extractor
@@ -15,17 +16,26 @@ from extractor import extract_claims
 from comparator import verify_all_claims, STATUS_MATCH, STATUS_MISMATCH, STATUS_NOT_FOUND
 from evidence_locator import build_eastmoney_evidence, locate_cninfo_pdf_evidence
 from config import (
+    ENABLE_ACCUMULATION_CACHE,
     ENABLE_AI_EXTRACTION,
     ENABLE_LOGIC_CHECKS,
     ENABLE_MISLEADING_CHECK,
     ENABLE_TREND_CHECKS,
     ENABLE_USER_FEEDBACK,
     LLM_PROVIDER_NAME,
+    VERIFICATION_CACHE_TTL_DAYS,
 )
 from feedback_store import create_run, get_feedback_summary, init_feedback_db, save_claim_feedback
 from logic_checker import run_logic_checks
 from misleading_checker import run_misleading_check
 from trend_checker import run_trend_checks
+from verification_cache import (
+    get_cache_stats,
+    get_cached_analysis_by_claims,
+    get_cached_analysis_by_text,
+    init_verification_cache,
+    save_analysis_cache,
+)
 
 
 EXAMPLE_TEXT = """根据最新年报数据，比亚迪2024年实现营业收入7771.02亿元，同比增长29%，净利润达到402.54亿元，展现了强劲的增长势头。
@@ -39,7 +49,7 @@ EXAMPLE_TEXT = """根据最新年报数据，比亚迪2024年实现营业收入7
 # ============================================================
 # 页面配置
 # ============================================================
-st.set_page_config(page_title="验验 | FinVerify", page_icon="🔍", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="数鉴云 | FinVerify", page_icon="🔍", layout="wide", initial_sidebar_state="expanded")
 
 # ============================================================
 # 全局样式（仅 Streamlit 原生组件用）
@@ -68,6 +78,15 @@ if 'page' not in st.session_state:
     st.session_state.page = 'welcome'
 if ENABLE_USER_FEEDBACK:
     init_feedback_db()
+if ENABLE_ACCUMULATION_CACHE:
+    init_verification_cache()
+
+
+def render_html(html: str, height: int | None = None, scrolling: bool = False) -> None:
+    if hasattr(st, "html"):
+        st.html(html)
+    else:
+        components.html(html, height=height, scrolling=scrolling)
 
 
 def render_evidence_panel(result: dict, index: int):
@@ -127,13 +146,13 @@ def render_evidence_panel(result: dict, index: int):
             f"数据来源：`{em_main.get('source_name', '东方财富财务数据接口')}`"
         )
         if len(eastmoney_rows) > 1:
-            with st.expander(f"查看东方财富交叉字段 {len(eastmoney_rows)} 条", expanded=False):
-                for row in eastmoney_rows:
-                    value = row.get("value")
-                    unit = row.get("unit", "")
-                    value_text = f"{value}{unit}" if value is not None else "—"
-                    matched_text = "一致" if row.get("matched", True) else "不一致"
-                    st.markdown(f"- {row.get('source_name', '东方财富')}：`{value_text}`（{matched_text}）")
+            st.caption(f"东方财富交叉字段 {len(eastmoney_rows)} 条")
+            for row in eastmoney_rows:
+                value = row.get("value")
+                unit = row.get("unit", "")
+                value_text = f"{value}{unit}" if value is not None else "—"
+                matched_text = "一致" if row.get("matched", True) else "不一致"
+                st.markdown(f"- {row.get('source_name', '东方财富')}：`{value_text}`（{matched_text}）")
     else:
         em_main = {}
 
@@ -181,28 +200,30 @@ def render_evidence_panel(result: dict, index: int):
 
         btn_cols = st.columns([1, 1, 1, 1])
         if em_main.get("source_url"):
-            btn_cols[0].link_button("打开东方财富来源页", em_main["source_url"], use_container_width=True)
+            btn_cols[0].link_button("打开东方财富来源页", em_main["source_url"], width="stretch")
         else:
-            btn_cols[0].button("打开东方财富来源页", disabled=True, use_container_width=True, key=f"em_disabled_{index}")
+            btn_cols[0].button("打开东方财富来源页", disabled=True, width="stretch", key=f"em_disabled_{index}")
 
         first_pdf_url = valid_hits[0].get("page_url") if valid_hits else pdf_row.get("source_url", "")
         first_page = valid_hits[0].get("page") if valid_hits else ""
         pdf_btn_text = f"打开巨潮原PDF第{first_page}页" if first_page else "打开巨潮原PDF"
         if first_pdf_url:
-            btn_cols[1].link_button(pdf_btn_text, first_pdf_url, use_container_width=True)
+            btn_cols[1].link_button(pdf_btn_text, first_pdf_url, width="stretch")
         else:
-            btn_cols[1].button("打开巨潮原PDF", disabled=True, use_container_width=True, key=f"pdf_disabled_{index}")
+            btn_cols[1].button("打开巨潮原PDF", disabled=True, width="stretch", key=f"pdf_disabled_{index}")
 
-        if btn_cols[2].button("查看平台内高亮证据截图", key=f"pdf_show_one_{index}", use_container_width=True):
+        if btn_cols[2].button("查看平台内高亮证据截图", key=f"pdf_show_one_{index}", width="stretch"):
             ensure_pdf_evidence()
             st.session_state[show_one_key] = True
             st.session_state[show_all_key] = False
+            st.rerun()
 
         all_text = f"查看全部匹配位置 {len(valid_hits)}处" if valid_hits else "查看全部匹配位置"
-        if btn_cols[3].button(all_text, key=f"pdf_show_all_{index}", use_container_width=True):
+        if btn_cols[3].button(all_text, key=f"pdf_show_all_{index}", width="stretch"):
             ensure_pdf_evidence()
             st.session_state[show_all_key] = True
             st.session_state[show_one_key] = False
+            st.rerun()
 
         evidence = st.session_state.get(evidence_key, [])
         valid_hits = [hit for hit in evidence if not hit.get("error")]
@@ -214,7 +235,7 @@ def render_evidence_panel(result: dict, index: int):
             hit = valid_hits[0]
             st.markdown(f"**巨潮PDF 第 {hit.get('page')} 页** ｜ [打开原 PDF 到该页]({hit.get('page_url')})")
             st.caption(f"命中文本：{hit.get('snippet', '')}")
-            st.image(hit.get("image_path"), use_container_width=True)
+            _render_evidence_image(hit.get("image_path"))
 
         if valid_hits and st.session_state.get(show_all_key):
             st.markdown(f"**全部匹配位置：{len(valid_hits)}处**")
@@ -225,10 +246,23 @@ def render_evidence_panel(result: dict, index: int):
                     f"[打开原 PDF 到该页]({hit.get('page_url')})"
                 )
                 st.caption(f"命中文本：{hit.get('snippet', '')}")
-                st.image(hit.get("image_path"), use_container_width=True)
+                _render_evidence_image(hit.get("image_path"))
     else:
         if em_main.get("source_url"):
             st.link_button("打开东方财富来源页", em_main["source_url"])
+
+
+def _render_evidence_image(image_path: str | None) -> None:
+    if not image_path:
+        st.warning("未生成证据截图路径。")
+        return
+
+    path = Path(image_path)
+    if not path.exists():
+        st.warning(f"证据截图文件不存在：{image_path}")
+        return
+
+    st.image(str(path), width="stretch")
 
 
 def render_pixel_progress(slot, percent: int, current_text: str):
@@ -293,7 +327,7 @@ def render_pixel_progress(slot, percent: int, current_text: str):
     """, unsafe_allow_html=True)
 
 # ============================================================
-# 首页（用 components.html 确保动画正常渲染）
+# 首页（用 HTML 渲染确保动画正常显示）
 # ============================================================
 if st.session_state.page == 'welcome':
     cols_html = ""
@@ -307,7 +341,7 @@ if st.session_state.page == 'welcome':
         glow = random.randint(8, 20)
         cols_html += f'<div class="nc" style="left:{left:.1f}%;animation-duration:{dur:.1f}s;animation-delay:-{delay:.1f}s;opacity:{opacity:.2f};font-size:{fs}px;text-shadow:0 0 {glow}px rgba(0,212,170,0.6);">{digits}</div>'
 
-    components.html(f"""
+    render_html(f"""
     <!DOCTYPE html><html><head>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@900&family=Inter:wght@300&family=JetBrains+Mono:wght@300;400&display=swap" rel="stylesheet">
     <style>
@@ -323,13 +357,13 @@ if st.session_state.page == 'welcome':
         @keyframes g{{0%,100%{{background-position:0% 50%}}50%{{background-position:100% 50%}}}}
     </style></head><body>
     <div class="w"><div class="r">{cols_html}</div>
-    <div class="t">验验</div><div class="s">FinVerify</div>
+    <div class="t">数鉴云</div><div class="s">FinVerify</div>
     <div class="d">金 融 信 息 交 叉 验 证 平 台</div>
     </div>
     </body></html>""", height=620, scrolling=False)
 
     st.markdown("<div style='text-align:center;padding:20px;'></div>", unsafe_allow_html=True)
-    if st.button("🚀 开始验证", use_container_width=True, key="start_verify"):
+    if st.button("🚀 开始验证", width="stretch", key="start_verify"):
         st.session_state.page = 'verify'
         st.rerun()
     st.stop()
@@ -338,39 +372,47 @@ if st.session_state.page == 'welcome':
 # 侧边栏
 # ============================================================
 with st.sidebar:
-    components.html("""
+    render_html("""
     <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@700&display=swap" rel="stylesheet">
     <div style="text-align:center;padding:16px 0;">
-        <span style="font-family:'Noto Serif SC',serif;font-size:28px;font-weight:700;background:linear-gradient(135deg,#00d4aa,#00b4d8);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;">验验</span>
+        <span style="font-family:'Noto Serif SC',serif;font-size:28px;font-weight:700;background:linear-gradient(135deg,#00d4aa,#00b4d8);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;">数鉴云</span>
         <br><span style="font-family:sans-serif;font-size:10px;color:#555570;letter-spacing:5px;">FINVERIFY</span>
     </div>""", height=80)
-    if st.button("🏠 返回首页", key="back", use_container_width=True):
+    if st.button("🏠 返回首页", key="back", width="stretch"):
         st.session_state.page = 'welcome'
         st.rerun()
     st.markdown("---")
     st.markdown(f"**验证流程**\n\n1️⃣ {LLM_PROVIDER_NAME} 提取数据声明\n\n2️⃣ 东方财富 + 巨潮双源比对\n\n3️⃣ 轩辕金融模型专业复核\n\n4️⃣ 生成可信度报告 + 图表")
     st.markdown("---")
     st.markdown(f"**数据来源**\n\n东方财富 · 年报主要指标\n\n东方财富 · 利润表\n\n巨潮资讯网 · 年报PDF公告\n\n{LLM_PROVIDER_NAME} · 通用分析\n\n轩辕模型 · 金融复核")
+    if ENABLE_ACCUMULATION_CACHE:
+        cache_stats = get_cache_stats()
+        st.markdown("---")
+        st.markdown(
+            f"**积累模式**\n\n已沉淀 `{cache_stats.get('total', 0)}` 条验证结果\n\n"
+            f"累计复用 `{cache_stats.get('hits', 0)}` 次"
+        )
     st.markdown("---")
-    st.caption("验验 FinVerify v2.1\n郑州工商学院 · 创新创业大赛")
+    st.caption("数鉴云 FinVerify v2.1\n郑州工商学院 · 创新创业大赛")
 
 # ============================================================
 # 验证页面
 # ============================================================
-components.html("""
+render_html("""
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@700&display=swap" rel="stylesheet">
 <div style="font-family:'Noto Serif SC',serif;font-size:26px;font-weight:700;color:#e8e8f0;padding:8px 0;">🔍 金融数据验证</div>
 """, height=50)
 
-input_text = st.text_area("", value=st.session_state.get("input_text", ""), height=180,
+input_text = st.text_area("待验证金融文本", value=st.session_state.get("input_text", ""), height=180,
     placeholder="粘贴研报、新闻、分析文章中的财务数据...", key="text_input", label_visibility="collapsed")
 
-verify_button = st.button("🔍 开始验证", use_container_width=True, key="verify")
+verify_button = st.button("🔍 开始验证", width="stretch", key="verify")
 
 analysis_data = st.session_state.get("last_analysis")
 should_render_saved = bool(analysis_data) and not verify_button
 
 if (verify_button and input_text.strip()) or should_render_saved:
+    cache_meta = None
     if should_render_saved:
         input_text = analysis_data.get("input_text", input_text)
         claims = analysis_data.get("claims", [])
@@ -379,10 +421,47 @@ if (verify_button and input_text.strip()) or should_render_saved:
         trend_checks = analysis_data.get("trend_checks", [])
         misleading_result = analysis_data.get("misleading_result")
         feedback_run_id = analysis_data.get("feedback_run_id")
+        cache_meta = analysis_data.get("cache_meta")
     else:
         with st.status("正在分析...", expanded=True) as status:
             progress_slot = st.empty()
             render_pixel_progress(progress_slot, 5, "初始化验证任务，准备读取文本...")
+            quick_claims = []
+            if ENABLE_ACCUMULATION_CACHE:
+                st.write("🗂️ 步骤 0/4：查询积累库...")
+                render_pixel_progress(progress_slot, 8, "正在查询已验证文本缓存，优先复用历史结果...")
+                cached_analysis = get_cached_analysis_by_text(input_text, VERIFICATION_CACHE_TTL_DAYS)
+                if not cached_analysis:
+                    quick_claims = parse_claims_fallback(input_text)
+                    if quick_claims:
+                        render_pixel_progress(progress_slot, 10, "正在用本地规则生成声明签名，匹配相同财务事实...")
+                        cached_analysis = get_cached_analysis_by_claims(quick_claims, VERIFICATION_CACHE_TTL_DAYS)
+                if cached_analysis:
+                    cache_meta = cached_analysis.get("_cache", {})
+                    claims = cached_analysis.get("claims", [])
+                    report = cached_analysis.get("report")
+                    logic_checks = cached_analysis.get("logic_checks", [])
+                    trend_checks = cached_analysis.get("trend_checks", [])
+                    misleading_result = cached_analysis.get("misleading_result")
+                    feedback_run_id = create_run(input_text) if ENABLE_USER_FEEDBACK else None
+                    st.session_state["last_analysis"] = {
+                        "input_text": input_text,
+                        "claims": claims,
+                        "report": report,
+                        "logic_checks": logic_checks,
+                        "trend_checks": trend_checks,
+                        "misleading_result": misleading_result,
+                        "feedback_run_id": feedback_run_id,
+                        "cache_meta": cache_meta,
+                    }
+                    st.success(
+                        f"已命中积累库：{cache_meta.get('hit_type', '缓存命中')}，"
+                        f"历史复用次数 {cache_meta.get('hit_count', 1)} 次。"
+                    )
+                    render_pixel_progress(progress_slot, 100, "命中积累库，已跳过模型调用和官方数据重复查询。")
+                    status.update(label="命中积累库，已复用历史结果", state="complete")
+                    time.sleep(0.2)
+                    st.rerun()
             st.write("📄 步骤 1/4：提取数据声明...")
             render_pixel_progress(progress_slot, 12, f"正在调用 {LLM_PROVIDER_NAME} 提取公司、指标、年份和金额...")
             claims = []
@@ -394,7 +473,7 @@ if (verify_button and input_text.strip()) or should_render_saved:
             if not claims:
                 st.write("🧩 启用本地规则提取...")
                 render_pixel_progress(progress_slot, 24, "语义提取未命中，正在使用本地规则补充识别...")
-                claims = parse_claims_fallback(input_text)
+                claims = quick_claims or parse_claims_fallback(input_text)
                 if claims:
                     st.write("✅ 本次提取来源：本地规则")
             if not claims:
@@ -449,6 +528,16 @@ if (verify_button and input_text.strip()) or should_render_saved:
                     )
                 if ENABLE_USER_FEEDBACK:
                     feedback_run_id = create_run(input_text)
+                if ENABLE_ACCUMULATION_CACHE:
+                    save_analysis_cache(
+                        input_text,
+                        claims,
+                        report,
+                        logic_checks,
+                        trend_checks,
+                        misleading_result,
+                        VERIFICATION_CACHE_TTL_DAYS,
+                    )
                 st.session_state["last_analysis"] = {
                     "input_text": input_text,
                     "claims": claims,
@@ -467,13 +556,19 @@ if (verify_button and input_text.strip()) or should_render_saved:
                 st.stop()
 
     st.markdown("---")
+    if cache_meta:
+        st.info(
+            f"🗂️ 本次结果来自积累库：{cache_meta.get('hit_type', '缓存命中')} ｜ "
+            f"缓存时间：{cache_meta.get('cached_at', '未知')} ｜ "
+            f"复用次数：{cache_meta.get('hit_count', 1)}"
+        )
 
     # 指标卡
     score = report["credibility_score"]
     s_color = "#00d4aa" if (score or 0) >= 70 else ("#ff9f43" if (score or 0) >= 40 else "#ff6b6b")
     score_str = f"{score:.0f}%" if score is not None else "N/A"
 
-    components.html(f"""
+    render_html(f"""
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@700&family=Inter:wght@400&display=swap" rel="stylesheet">
     <style>
         .hud-wrap {{
@@ -548,7 +643,7 @@ if (verify_button and input_text.strip()) or should_render_saved:
         fig.update_layout(title=dict(text="验证结果分布",font=dict(size=16,color='#e8e8f0')),
             paper_bgcolor='rgba(0,0,0,0)',plot_bgcolor='rgba(0,0,0,0)',
             font=dict(color='#8888a0'),showlegend=False,height=320,margin=dict(t=50,b=20,l=20,r=20))
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
     with ch2:
         bl, bv, bc = [], [], []
         for r in report["results"]:
@@ -568,11 +663,11 @@ if (verify_button and input_text.strip()) or should_render_saved:
             font=dict(color='#8888a0'),height=320,margin=dict(t=50,b=80,l=40,r=20),
             xaxis=dict(tickfont=dict(size=10),gridcolor='#1e1e30'),
             yaxis=dict(title="偏差 (%)",gridcolor='#1e1e30'))
-        st.plotly_chart(fig2, use_container_width=True)
+        st.plotly_chart(fig2, width="stretch")
 
     # 逐条详情
     st.markdown("---")
-    components.html("""
+    render_html("""
     <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@700&display=swap" rel="stylesheet">
     <div style="font-family:'Noto Serif SC',serif;font-size:20px;font-weight:700;color:#e8e8f0;">🔍 逐条验证详情</div>
     """, height=40)
@@ -676,7 +771,7 @@ if (verify_button and input_text.strip()) or should_render_saved:
         if orig: card_h += 30
         card_h = max(card_h, 200)
 
-        components.html(h, height=card_h, scrolling=True)
+        render_html(h, height=card_h, scrolling=False)
         render_evidence_panel(result, i)
 
     # ========== 增强分析模板 ==========
@@ -756,17 +851,17 @@ if (verify_button and input_text.strip()) or should_render_saved:
                 note = st.text_input("备注", key=f"feedback_note_{idx}", placeholder="可选：为什么认为它对/错")
                 fb_cols = st.columns(3)
                 with fb_cols[0]:
-                    if st.button("正确", key=f"feedback_ok_{idx}", use_container_width=True):
+                    if st.button("正确", key=f"feedback_ok_{idx}", width="stretch"):
                         if run_id:
                             save_claim_feedback(run_id, result, "正确", correction, note)
                             st.success("已记录：正确")
                 with fb_cols[1]:
-                    if st.button("错误", key=f"feedback_bad_{idx}", use_container_width=True):
+                    if st.button("错误", key=f"feedback_bad_{idx}", width="stretch"):
                         if run_id:
                             save_claim_feedback(run_id, result, "错误", correction, note)
                             st.success("已记录：错误")
                 with fb_cols[2]:
-                    if st.button("需修改", key=f"feedback_fix_{idx}", use_container_width=True):
+                    if st.button("需修改", key=f"feedback_fix_{idx}", width="stretch"):
                         if run_id:
                             save_claim_feedback(run_id, result, "需修改", correction, note)
                             st.success("已记录：需修改")
@@ -914,7 +1009,7 @@ if (verify_button and input_text.strip()) or should_render_saved:
         st.error(f"❌ 模型协作分析出错：{str(e)}")
 
     # 免责声明
-    components.html("""
+    render_html("""
     <div style="background:#12121a;border:1px solid #1e1e30;border-radius:8px;padding:16px;font-family:'Inter',sans-serif;">
         <p style="color:#555570;font-size:12px;margin:0;">⚠️ 免责声明：本工具验证结果仅供参考，不构成投资建议。数据来源为东方财富开放数据及巨潮资讯网公开公告，请以官方公告原文为准。</p>
     </div>""", height=65)
@@ -922,7 +1017,7 @@ if (verify_button and input_text.strip()) or should_render_saved:
 elif verify_button and not input_text.strip():
     st.warning("请先输入待验证的金融文本。")
 
-components.html("""
+render_html("""
 <div style="text-align:center;padding:24px 0;border-top:1px solid #1e1e30;font-family:'Inter',sans-serif;">
-    <span style="color:#555570;font-size:12px;">© 2025 验验 FinVerify · 金融信息交叉验证平台 · 郑州工商学院</span>
+    <span style="color:#555570;font-size:12px;">© 2025 数鉴云 FinVerify · 金融信息交叉验证平台 · 郑州工商学院</span>
 </div>""", height=60)

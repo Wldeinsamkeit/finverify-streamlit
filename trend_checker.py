@@ -4,7 +4,7 @@
 
 import re
 
-from data_source import query_official_data
+from connectors.official_data import query_official_data
 
 
 CORE_TREND_INDICATORS = ["营业收入", "归母净利润", "毛利率", "经营现金流"]

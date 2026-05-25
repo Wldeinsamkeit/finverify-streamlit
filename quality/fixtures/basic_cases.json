@@ -1,0 +1,15 @@
+[
+  {
+    "name": "basic_two_metrics",
+    "text": "水晶光电2025年营收69.28亿元，净利11.72亿元",
+    "min_claims": 2,
+    "expected_companies": ["水晶光电"]
+  },
+  {
+    "name": "forecast_range_metrics",
+    "text": "华工科技公告，预计2026年第一季度归属于上市公司股东的净利润为6亿元-6.4亿元，扣除非经常性损益后归属于上市公司股东的净利润为3.65亿元-3.8亿元。",
+    "min_claims": 2,
+    "expected_companies": ["华工科技"]
+  }
+]
+

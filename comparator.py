@@ -4,8 +4,9 @@
 """
 
 import re
-from data_source import query_official_data
+
 from config import TOLERANCE_PERCENT
+from connectors.official_data import query_official_data
 
 
 # 验证状态

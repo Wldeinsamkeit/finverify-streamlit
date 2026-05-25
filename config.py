@@ -119,6 +119,8 @@ ENABLE_LOGIC_CHECKS = True  # 多指标逻辑校验
 ENABLE_TREND_CHECKS = True  # 历史趋势异常检测
 ENABLE_MISLEADING_CHECK = True  # 误导性信息识别
 ENABLE_USER_FEEDBACK = True  # 用户反馈积累
+ENABLE_ACCUMULATION_CACHE = _get_bool_config("ENABLE_ACCUMULATION_CACHE", True)  # 已验证结果积累复用
+VERIFICATION_CACHE_TTL_DAYS = int(_get_config_value("VERIFICATION_CACHE_TTL_DAYS", "30") or "30")
 
 # ========== 轩辕本地模型配置 ==========
 

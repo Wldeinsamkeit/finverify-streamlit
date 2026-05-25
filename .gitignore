@@ -4,7 +4,6 @@ __pycache__/
 
 .env
 .streamlit/secrets.toml
-.cache/
 .venv/
 venv/
 
@@ -18,3 +17,4 @@ models/xuanyuan/XuanYuan-6B-Chat-4bit/
 
 *.log
 feedback.db
+verification_cache.db

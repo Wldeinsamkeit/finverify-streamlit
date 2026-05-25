@@ -7,7 +7,7 @@
 from collections import defaultdict
 
 from config import TOLERANCE_PERCENT
-from data_source import query_official_data
+from connectors.official_data import query_official_data
 
 
 def run_logic_checks(claims: list[dict], verification_results: list[dict]) -> list[dict]:
