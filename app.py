@@ -10,32 +10,36 @@ import random
 from pathlib import Path
 import plotly.graph_objects as go
 
-import extractor
-from claim_parser import parse_claims_fallback
-from extractor import extract_claims
-from comparator import verify_all_claims, STATUS_MATCH, STATUS_MISMATCH, STATUS_NOT_FOUND
-from evidence_locator import build_eastmoney_evidence, locate_cninfo_pdf_evidence
-from config import (
-    ENABLE_ACCUMULATION_CACHE,
-    ENABLE_AI_EXTRACTION,
-    ENABLE_LOGIC_CHECKS,
-    ENABLE_MISLEADING_CHECK,
-    ENABLE_TREND_CHECKS,
-    ENABLE_USER_FEEDBACK,
-    LLM_PROVIDER_NAME,
-    VERIFICATION_CACHE_TTL_DAYS,
-)
-from feedback_store import create_run, get_feedback_summary, init_feedback_db, save_claim_feedback
-from logic_checker import run_logic_checks
-from misleading_checker import run_misleading_check
-from trend_checker import run_trend_checks
-from verification_cache import (
-    get_cache_stats,
-    get_cached_analysis_by_claims,
-    get_cached_analysis_by_text,
-    init_verification_cache,
-    save_analysis_cache,
-)
+try:
+    import extractor
+    from claim_parser import parse_claims_fallback
+    from extractor import extract_claims
+    from comparator import verify_all_claims, STATUS_MATCH, STATUS_MISMATCH, STATUS_NOT_FOUND
+    from evidence_locator import build_eastmoney_evidence, locate_cninfo_pdf_evidence
+    from config import (
+        ENABLE_ACCUMULATION_CACHE,
+        ENABLE_AI_EXTRACTION,
+        ENABLE_LOGIC_CHECKS,
+        ENABLE_MISLEADING_CHECK,
+        ENABLE_TREND_CHECKS,
+        ENABLE_USER_FEEDBACK,
+        LLM_PROVIDER_NAME,
+        VERIFICATION_CACHE_TTL_DAYS,
+    )
+    from feedback_store import create_run, get_feedback_summary, init_feedback_db, save_claim_feedback
+    from logic_checker import run_logic_checks
+    from misleading_checker import run_misleading_check
+    from trend_checker import run_trend_checks
+    from verification_cache import (
+        get_cache_stats,
+        get_cached_analysis_by_claims,
+        get_cached_analysis_by_text,
+        init_verification_cache,
+        save_analysis_cache,
+    )
+except ImportError as exc:
+    st.error(f"应用启动依赖加载失败：{exc}")
+    st.stop()
 
 
 EXAMPLE_TEXT = """根据最新年报数据，比亚迪2024年实现营业收入7771.02亿元，同比增长29%，净利润达到402.54亿元，展现了强劲的增长势头。
